@@ -2,7 +2,7 @@
   "manifestVersion": 1.0,
   "id": "cascading-lists-compound-dev",
   "publisher": "Delta-NBV",
-  "version": "0.1.26",
+  "version": "0.1.29",
   "name": "Cascading Lists Compound Dev",
   "description": "Extension allows to define cascading behavior for picklists in work item form.",
   "categories": ["Azure Boards"],

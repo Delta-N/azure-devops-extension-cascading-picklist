@@ -73,7 +73,7 @@ From here you can configure the JSON rules that drive how the cascading picklist
 
 1. You must know the refname of the custom picklist fields. You can use [List Fields REST API](https://docs.microsoft.com/en-us/rest/api/azure/devops/wit/fields/list?view=azure-devops-rest-5.0) if you need help finding the value.
 
-2. The values setup in the picklist and the values in the configuration must be an exact match. There is no validation to check or correct spelling mistakes in the values.
+2. The values setup in the picklist and the values in the configuration must match, although the comparison is case-insensitive (e.g. `"release blue"` matches the picklist value `"Release Blue"`). There is no validation to check or correct spelling mistakes in the values.
 
 # Support
 

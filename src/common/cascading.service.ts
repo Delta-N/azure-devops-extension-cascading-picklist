@@ -8,7 +8,7 @@ import { WorkItemTrackingRestClient } from 'azure-devops-extension-api/WorkItemT
 import { IWorkItemFormService } from 'azure-devops-extension-api/WorkItemTracking/WorkItemTrackingServices';
 import * as SDK from 'azure-devops-extension-sdk';
 import flatten from 'lodash/flatten';
-import intersection from 'lodash/intersection';
+import intersectionWith from 'lodash/intersectionWith';
 import uniq from 'lodash/uniq';
 import {
   CascadeConfiguration,
@@ -22,6 +22,17 @@ import {
 } from './types';
 
 type InvalidField = string;
+
+/**
+ * Compares picklist values case-insensitively, mirroring how Azure DevOps
+ * treats picklist values.
+ */
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (a == null || b == null) {
+    return a === b;
+  }
+  return String(a).toLowerCase() === String(b).toLowerCase();
+}
 
 class CascadingFieldsService {
   private workItemService: IWorkItemFormService;
@@ -107,10 +118,10 @@ class CascadingFieldsService {
     for (const [fieldName, expected] of Object.entries(condition)) {
       const currentValue = (await this.workItemService.getFieldValue(fieldName)) as string;
       if (typeof expected === 'object' && expected !== null && 'not' in expected) {
-        if (currentValue === expected.not) {
+        if (valuesEqual(currentValue, expected.not)) {
           return false;
         }
-      } else if (currentValue !== expected) {
+      } else if (!valuesEqual(currentValue, expected)) {
         return false;
       }
     }
@@ -144,7 +155,31 @@ class CascadingFieldsService {
       return null;
     }
 
-    return optionValue as string[];
+    // Use the picklist's own casing so Azure DevOps recognizes the filtered values.
+    const allowedValues = (await this.workItemService.getAllowedFieldValues(field)).map((value) =>
+      value.toString()
+    );
+    return (optionValue as string[]).map(
+      (value) => allowedValues.find((allowed) => valuesEqual(allowed, value)) ?? value
+    );
+  }
+
+  /**
+   * Finds the cascade options configured for a parent field value, preferring
+   * an exact match over a case-insensitive one.
+   */
+  private findCascadeOptions(
+    cascades: Record<string, FieldOptions>,
+    fieldValue: string
+  ): FieldOptions | undefined {
+    if (fieldValue == null) {
+      return undefined;
+    }
+    if (cascades.hasOwnProperty(fieldValue)) {
+      return cascades[fieldValue];
+    }
+    const key = Object.keys(cascades).find((value) => valuesEqual(value, fieldValue));
+    return key === undefined ? undefined : cascades[key];
   }
 
   private async validateFilterOrClean(fieldReferenceName: string): Promise<boolean> {
@@ -152,7 +187,7 @@ class CascadingFieldsService {
       this.workItemService as any
     ).getFilteredAllowedFieldValues(fieldReferenceName);
     const fieldValue = (await this.workItemService.getFieldValue(fieldReferenceName)) as string;
-    if (!allowedValues.includes(fieldValue)) {
+    if (!allowedValues.some((value) => valuesEqual(value, fieldValue))) {
       return this.workItemService.setFieldValue(fieldReferenceName, '');
     }
   }
@@ -177,7 +212,7 @@ class CascadingFieldsService {
           return Object.entries(this.cascadeMap).map(async ([alterField, cascade]) => {
             if (cascade.alters.includes(field)) {
               const fieldValue = (await this.workItemService.getFieldValue(alterField)) as string;
-              const optionsForValue = cascade.cascades[fieldValue];
+              const optionsForValue = this.findCascadeOptions(cascade.cascades, fieldValue);
               if (!optionsForValue || !optionsForValue.hasOwnProperty(field)) {
                 return;
               }
@@ -189,7 +224,11 @@ class CascadingFieldsService {
                 return;
               }
               if (fieldValues.hasOwnProperty(field)) {
-                fieldValues[field] = intersection(fieldValues[field] as string[], cascadeOptions);
+                fieldValues[field] = intersectionWith<string, string>(
+                  fieldValues[field] as string[],
+                  cascadeOptions,
+                  valuesEqual
+                );
               } else {
                 fieldValues[field] = cascadeOptions;
               }
